@@ -1,0 +1,6 @@
+Infrastructure as Code (IaC)
+
+Infrastructure as Code (IaC) is the practice of provisioning, configuring, and managing infrastructure using code instead of manually creating and configuring resources through a cloud provider's console.
+
+In simple words:
+Instead of logging into AWS Console and manually creating EC2 instances, VPCs, subnets, security groups, and other resources, you write code that defines the infrastructure you need. An IaC tool reads that code and creates the infrastructure automatically.
