@@ -1,0 +1,144 @@
+In Terraform, remote state storage and state locking are two important concepts when working in a team or managing infrastructure in production.
+
+Let's understand both with AWS S3 and DynamoDB examples.
+
+1. What is Terraform State?
+Before understanding remote state, let's quickly recap the Terraform state file.
+
+Whenever you create infrastructure using Terraform, Terraform maintains a file called:
+
+terraform.tfstate
+
+This file stores information about the infrastructure Terraform manages.
+
+Terraform uses this state file to understand the relationship between your Terraform configuration and the actual AWS infrastructure.
+
+
+2. What is Remote State Storage?
+
+By default, Terraform stores the state file locally in your working directory.
+
+Imagine you are working in a DevOps team with three engineers.
+- Engineer A creates an EC2 instance.
+- Engineer B creates an S3 bucket.
+- Engineer C creates an RDS database.
+If everyone maintains their own local state file, each engineer has a different understanding of the infrastructure.
+
+This can lead to infrastructure management problems.
+
+Solution: Remote State Storage
+
+Remote state storage means storing the Terraform state file in a centralized, remote location instead of storing it on an individual's local machine.
+For example, AWS S3 can be used as remote state storage.
+
+How do we configure S3 as remote state storage?
+We use the backend block inside the Terraform configuration.
+
+terraform {
+  backend "s3" {
+    bucket = "my-terraform-state-bucket"
+    key    = "dev/terraform.tfstate"
+    region = "ap-south-1"
+  }
+}
+
+Let's understand the attributes:
+Attribute	Purpose
+bucket	Existing S3 bucket name
+key	Path/name of the state file inside the bucket
+region	AWS region where the bucket exists
+
+Important: The S3 bucket must already exist before Terraform initializes this backend.
+
+Now execute: terraform init --> Terraform initializes the S3 backend and stores or accesses the state file remotely.
+
+3. What is State Locking?
+Now let's understand the second concept.
+
+Imagine two engineers, A and B, are working on the same Terraform project.
+
+Both are using the same S3 remote state file.
+
+At almost the same time:
+- Engineer A executes terraform apply to create an EC2 instance.
+- Engineer B executes terraform apply to create an RDS database.
+What could happen?
+
+Both Terraform processes might try to modify the same state file simultaneously.
+
+This can cause conflicting state updates or state corruption.
+
+Solution: State Locking
+
+State locking prevents multiple Terraform operations from modifying the same state simultaneously.
+
+Think of it like a lock on a shared document.
+
+When Engineer A starts a Terraform operation:
+1. Terraform acquires a state lock.
+2. Engineer B tries to execute another state-modifying operation.
+3. Terraform checks the lock and prevents Engineer B from proceeding.
+4. Engineer A completes the operation.
+5. Terraform releases the lock.
+6. Engineer B can now proceed.
+
+
+4. How do we implement State Locking in AWS?
+Historically, Terraform supported DynamoDB-based state locking when using the S3 backend.
+
+You had to create a DynamoDB table beforehand.
+
+For example:
+terraform {
+  backend "s3" {
+    bucket         = "my-terraform-state-bucket"
+    key            = "dev/terraform.tfstate"
+    region         = "ap-south-1"
+    dynamodb_table = "terraform-locks"
+  }
+}
+
+Here:
+- bucket stores the Terraform state file.
+- dynamodb_table stores locking information.
+The DynamoDB table must already exist and have a partition key named LockID of type String.
+
+Since Terraform 1.10, the S3 backend also supports native S3 lock files using use_lockfile = true. DynamoDB-based locking is deprecated in newer Terraform versions.
+
+Example using native S3 locking:
+terraform {
+  backend "s3" {
+    bucket       = "my-terraform-state-bucket"
+    key          = "dev/terraform.tfstate"
+    region       = "ap-south-1"
+    use_lockfile = true
+  }
+}
+
+With this approach, Terraform creates and manages a separate .tflock file in S3.
+
+You need appropriate S3 permissions for both the state file and lock file.
+
+
+
+5. Remote State vs State Locking
+
+Feature	                                Remote State	                          State Locking
+Purpose	                                Centralizes state storage	              Prevents simultaneous state modifications
+Problem solved	                        Multiple local state files	              Concurrent Terraform operations
+AWS service	                            S3	                                      S3 lock file or DynamoDB
+Requirement	                            Existing S3 bucket	                      Locking mechanism configured
+Benefit	                                Team collaboration	                      State consistency
+
+o
+Imagine you join a company as a Cloud & DevOps Engineer.
+
+Your team has five engineers managing 100+ AWS resources using Terraform. Every engineer works with the same centralized state, and locking prevents conflicting operations.
+
+
+What happens if an engineer's Terraform operation fails while holding a lock?
+
+Terraform generally releases the lock when it exits cleanly. If a process crashes or loses connectivity, a stale lock may remain.
+You can inspect it and, if safe, use: "terraform force-unlock LOCK_ID"
+
+In general this is not recommended. Never force-unlock while another Terraform operation is still running.

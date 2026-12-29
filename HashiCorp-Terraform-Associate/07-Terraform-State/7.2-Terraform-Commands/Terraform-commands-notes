@@ -1,0 +1,415 @@
+Terraform Commands
+
+--> terraform show
+--> terraform refresh
+--> terraform plan (internally calls refresh)
+--> terraform state commands
+--> terraform force-unlock
+--> terraform taint
+--> terraform untaint
+--> terraform apply target command
+
+
+1. Terraform show command
+The terraform show command is used to read and display the current state of your infrastructure in a human-readable format.
+
+Terraform maintains information about the infrastructure in its state file (terraform.tfstate).
+
+For example, suppose you created an EC2 instance using Terraform. After executing: terraform apply, Terraform creates the EC2 instance and records its information in the state file.
+Now, if you execute: terraform show --> Terraform displays the current state information.
+
+Example output (simplified):
+
+# aws_instance.my_ec2:
+resource "aws_instance" "my_ec2" {
+    ami           = "ami-12345678"
+    instance_type = "t2.micro"
+
+    id            = "i-0123456789abcdef0"
+    public_ip     = "13.234.XX.XX"
+
+    tags = {
+        Name = "My-EC2"
+    }
+}
+
+Different ways to use terraform show
+1. Display the current state: terraform show
+2. Display the state in JSON format: terraform show -json (This is useful when integrating Terraform with scripts, automation tools, and other applications that need to process state information.)
+3. Display a saved Terraform plan: "terraform plan -out=tfplan"(save the plan in output file) and then "terraform show tfplan".
+This displays the proposed infrastructure changes contained in the saved plan.
+
+Important: terraform show is a read-only command. It does not modify your infrastructure or state file.
+
+-----------------------------------------------------------------
+
+2. Terraform refresh command
+Now let's understand terraform refresh.
+
+The purpose of terraform refresh is to synchronize Terraform's state file with the actual infrastructure running in your cloud provider.
+
+Let's understand this with a practical example.
+
+Imagine you created an EC2 instance using Terraform.
+
+Your Terraform configuration:
+resource "aws_instance" "my_ec2" {
+  ami           = "ami-12345678"
+  instance_type = "t2.micro"
+}
+
+After applying, your state file contains: instance_type = "t2.micro"
+
+Now if you manually logs into the AWS console and changes the EC2 instance type from: t2.micro → t2.medium.
+This situation is called Terraform drift.
+
+Now, if you execute: terraform refresh
+
+Terraform will:
+1. Connect to AWS using the configured AWS provider.
+2. Read the current configuration of the EC2 instance from AWS.
+3. Compare the actual infrastructure attributes with the information in the state file.
+4. Update the state file with the latest values returned by AWS.
+
+After refreshing, the state file will reflect: instance_type = "t2.medium"
+
+Note : this terraform refresh command is now not recommended as it is now deprecated.
+
+HashiCorp recommends using: "terraform plan -refresh-only", This is a safer alternative because it allows you to review the proposed state changes before applying them.
+
+If you run the above command terraform checks the actual infrastructure and shows the changes that would be made to the state file.
+
+If you are happy with the changes, execute: "terraform apply -refresh-only"
+
+One important distinction: Refreshing the state does not update your .tf configuration files. If your configuration still specifies t2.micro, but AWS has t2.medium, a subsequent normal terraform plan can propose changing the instance back to t2.micro.
+
+Remember these three commands together because they are closely related:
+terraform show
+terraform plan -refresh-only
+terraform apply -refresh-only
+
+They are particularly useful when troubleshooting Terraform state inconsistencies and infrastructure drift.
+
+-----------------------------------------------------------------------------------------
+
+Terraform state commands are used to inspect, modify, move, remove, and manage resources directly in the Terraform state file.
+
+3. terraform state list
+
+Purpose: Lists all the resources currently tracked in your Terraform state file. Syntax : terraform state list
+Example output:
+aws_instance.my_ec2_instance
+aws_s3_bucket.my_bucket
+aws_security_group.my_sg
+
+This means Terraform is currently tracking three resources in its state file.
+
+When do we use it?
+- To check which resources Terraform is managing.
+- To verify whether a resource is present in the state file.
+- To identify resource addresses before using other state commands.
+
+You can also filter the output: "terraform state list aws_instance"
+This lists resources matching the given address pattern.
+
+Important: This command does not list every resource in your AWS account. It only lists resources tracked in the current Terraform state.
+
+---------------------------------------------------------------------------------
+
+4. terraform state show
+
+Purpose: Displays detailed information about a particular resource stored in the Terraform state file.
+
+Syntax: terraform state show <resource_address>
+
+Example: terraform state show aws_instance.my_ec2_instance
+
+Example output:
+# aws_instance.my_ec2_instance:
+resource "aws_instance" "my_ec2_instance" {
+    ami           = "ami-0123456789"
+    instance_type = "t2.micro"
+    id            = "i-0123456789abcdef0"
+    subnet_id     = "subnet-12345678"
+    availability_zone = "ap-south-1a"
+}
+
+When do we use it?
+- To inspect the attributes of a resource.
+- To find the resource ID.
+- To check the values Terraform has stored for a particular resource.
+
+Difference between terraform show and terraform state show:
+Command	                          Purpose
+terraform show	        Displays the entire state or a saved plan file.
+terraform state show	Displays details of one particular resource in the state.
+
+-----------------------------------------------------------------------
+
+5. terraform state mv
+
+Purpose: Moves a resource from one address to another inside the Terraform state file.
+
+This is particularly useful when you rename a resource or reorganize your Terraform configuration.
+
+Practical example
+Initially, you have this configuration:
+resource "aws_instance" "my_ec2" {
+  ami           = "ami-0123456789"
+  instance_type = "t2.micro"
+}
+
+Terraform tracks this resource using the address: aws_instance.my_ec2
+
+Now, you decide to rename the resource to my_ec2_instance.
+
+Your updated configuration:
+resource "aws_instance" "my_ec2_instance" {
+  ami           = "ami-0123456789"
+  instance_type = "t2.micro"
+}
+
+If you simply rename the resource and run: "terraform plan"
+Terraform may propose:
+- Destroying the old resource.
+- Creating a new resource.
+But you don't want that. You want to retain the existing EC2 instance.
+
+Solution: Use terraform state mv. "terraform state mv aws_instance.my_ec2 aws_instance.my_ec2_instance"
+
+Now Terraform updates the resource address in the state file.
+
+Important points:
+- It does not create a new EC2 instance.
+- It does not destroy the existing EC2 instance.
+- It changes the resource address recorded in the state file.
+- Your Terraform configuration must also reflect the new address.
+You can also move resources into or out of modules using this command.
+
+--------------------------------------------------------------------
+
+6. terraform state rm
+
+Purpose: Removes a resource from Terraform state without destroying the actual infrastructure.
+
+Let's understand with an example.
+
+Suppose you have an EC2 instance:
+resource "aws_instance" "my_ec2_instance" {
+  ami           = "ami-0123456789"
+  instance_type = "t2.micro"
+}
+
+Terraform manages this EC2 instance, and its address is: aws_instance.my_ec2_instance
+
+Now, suppose you want to stop managing this EC2 instance through Terraform, but you want the actual EC2 instance to continue running in AWS.
+
+You can execute: "terraform state rm aws_instance.my_ec2_instance"
+
+Important: If the resource configuration still exists in your .tf files, the next terraform plan may propose creating another EC2 instance because Terraform no longer tracks the existing one.
+
+Difference between terraform state mv and terraform state rm
+state mv	Changes the resource address in state.
+state rm	Removes the resource from state entirely.
+
+Neither command directly destroys the actual infrastructure.
+
+------------------------------------------------------------------------------
+
+7. terraform state replace-provider
+
+Purpose: Replaces the provider associated with resources in your Terraform state.
+
+This is useful when migrating from one provider source address to another.
+
+Suppose your existing Terraform configuration uses an older provider source: 
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
+Now if you are migrating your state from one provider source to another, for example, from: hashicorp/aws to example/aws
+
+You can use this below command:
+
+terraform state replace-provider \
+  hashicorp/aws \
+  example/aws
+
+This updates the provider source address recorded in the state for resources associated with the old provider.
+
+Important points:
+- It updates provider references in the state.
+- It does not migrate your actual AWS infrastructure.
+- You must also update the provider source in your Terraform configuration.
+- You should run terraform init after updating the provider configuration.
+- This is generally used for provider source migrations, not simply upgrading a provider version.
+Note : Upgrading AWS provider from version 5 to version 6 is not a reason to use replace-provider.
+
+---------------------------------------------------------------------------------
+
+8. terraform state pull
+
+Purpose: Retrieves the current Terraform state from the configured backend and prints it in JSON format.
+
+Syntax: terraform state pull
+
+Let's say you are using an S3 backend: Your state file is stored remotely in S3.
+
+Now, if you execute: "terraform state pull" --> Terraform retrieves the current state from S3 and displays its contents in JSON format in your terminal.
+
+You can also save it locally: "terraform state pull > terraform-backup.json"
+
+This creates a local backup of the state information.
+
+When do we use it?
+- To inspect remote state.
+- To create a backup before making state modifications.
+- To retrieve the current state from a remote backend.
+Important: terraform state pull does not modify the remote state. It only retrieves it.
+
+-----------------------------------------------------------------------------------
+
+9. terraform state push
+
+Purpose: Uploads a local Terraform state file to the configured backend.
+
+This is essentially the opposite of terraform state pull.
+
+Suppose you have a local state backup: terraform-backup.json
+
+And you want to upload this state to your configured S3 backend. You execute: "terraform state push terraform-backup.json"
+
+Terraform attempts to upload the local state to the remote backend.
+
+Important: Terraform protects you from accidentally overwriting a newer state file.
+
+It performs checks such as:
+- State lineage: Ensures the state belongs to the same state history.
+- State serial: Helps prevent overwriting a newer state with an older version.
+
+You can bypass certain state safety checks using: "terraform state push -force terraform-backup.json"
+
+Be extremely careful with -force. It bypasses important protections and can overwrite a newer state with an older or inconsistent state.
+
+When do we use it?
+- During manual state recovery.
+- When restoring a state backup.
+- In specific state migration scenarios.
+Generally, you should avoid using it unless you understand exactly what state you're uploading.
+
+------------------------------------------------------------------------------
+
+10. terraform force-unlock
+
+Purpose: Manually removes a state lock when Terraform cannot automatically release it.
+
+First, let's understand why state locking exists.
+
+Suppose two engineers are working on the same Terraform infrastructure.
+- Engineer A executes terraform apply.
+- Engineer B simultaneously executes terraform apply.
+Without state locking, both engineers could modify the state simultaneously, potentially causing state corruption or inconsistent infrastructure.
+
+If you're using an S3 backend with native S3 lock files, Terraform manages locking using a lock file in S3. Older configurations may use DynamoDB-based locking.
+
+How does force-unlock work?
+Suppose Engineer A starts a Terraform operation, but their terminal crashes unexpectedly.
+
+The state lock might remain even though the operation is no longer running.
+
+Now Engineer B tries: terraform apply --> Terraform displays an error similar to:
+Error acquiring the state lock
+
+Lock Info:
+  ID:        12345678-aaaa-bbbb-cccc-123456789
+  Path:      my-terraform-state/dev/terraform.tfstate
+  Operation: OperationTypeApply
+  Who:       engineer-a
+
+
+If you have confirmed that no Terraform operation is still running and the lock is stale, you can manually release it.
+
+Command: "terraform force-unlock 123456-aaaa-bbbb-cccc-123456789"
+
+Here, the ID is the lock ID provided in the error message.
+
+Important points:
+- You need the lock ID.
+- It does not destroy infrastructure.
+- It removes the state lock.
+- You should only use it when you're certain the lock is stale.
+Never force-unlock an active operation
+If another engineer is genuinely running terraform apply, force-unlocking could allow concurrent operations and cause state inconsistencies.
+
+  Command	                        Main purpose
+
+terraform state list	            Lists resources tracked in state.
+terraform state show	            Displays details of a specific resource.
+terraform state mv	                Moves a resource to a different state address.
+terraform state rm	                Removes a resource from state without destroying it.
+terraform state replace-provider	Replaces provider source references in state.
+terraform state pull	            Downloads current state from the backend.
+terraform state push	            Uploads a local state file to the backend.
+terraform force-unlock	            Manually releases a stale state lock.
+
+----------------------------------------------------------------------------
+
+In Terraform, terraform taint and terraform untaint are commands used to manage the status of resources in the Terraform state file.
+
+They are mainly used when you want Terraform to recreate a resource even though Terraform doesn't detect any configuration changes.
+
+1. Terraform Taint
+
+The terraform taint command marks a particular resource as tainted in the Terraform state file.
+
+A tainted resource means Terraform considers that resource potentially damaged or unreliable and needs to recreate it.
+
+Syntax: terraform taint <resource_type>.<resource_name>
+
+Example:
+
+Suppose you have an EC2 instance defined in your Terraform configuration and You have already created this EC2 instance using: terraform apply 
+
+Now, let's say the EC2 instance has some configuration issues or is behaving unexpectedly.
+
+You want Terraform to delete the existing EC2 instance and create a fresh one.
+
+You can execute: terraform taint aws_instance.my_ec2
+
+What happens?
+1. Terraform marks aws_instance.my_ec2 as tainted in the state file.
+2. Terraform doesn't immediately delete or recreate the EC2 instance.
+3. When you execute terraform plan, Terraform identifies that the resource is tainted.
+4. Terraform proposes destroying the existing instance and creating a new one.
+
+Important
+ terraform taint does not immediately recreate the resource. It only marks the resource for replacement during the next applicable Terraform operation.
+
+ 2. Terraform Untaint
+
+Now, imagine you accidentally marked an EC2 instance as tainted. But later, you realize that the EC2 instance is perfectly fine and doesn't need replacement.
+
+You can use terraform untaint to remove the tainted status.
+
+Syntax : terraform untaint <resource_type>.<resource_name> --> example : "terraform untaint aws_instance.my_ec2"
+
+1. Terraform removes the tainted status from the resource in the state file.
+2. Terraform no longer considers that resource automatically eligible for replacement because of the tainted status.
+3. The existing EC2 instance remains unchanged.
+
+You can verify this by executing: terraform plan, If there are no other configuration differences, Terraform won't propose replacing the EC2 instance.
+
+Important:
+Starting with Terraform 0.15.2, terraform taint and terraform untaint are deprecated.
+
+HashiCorp recommends using the -replace option with terraform plan or terraform apply instead.
+
+For example: terraform plan -replace="aws_instance.my_ec2" --> This tells Terraform that you want to replace the specified EC2 instance.
+
+To execute the replacement: terraform apply -replace="aws_instance.my_ec2"
+
+This is the recommended modern approach.

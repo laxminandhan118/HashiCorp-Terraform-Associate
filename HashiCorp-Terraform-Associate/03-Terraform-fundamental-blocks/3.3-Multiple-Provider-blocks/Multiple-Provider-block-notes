@@ -1,0 +1,38 @@
+Suppose you have two AWS accounts:
+- Development account
+- Production account
+You want Terraform to manage resources in both accounts from the same project.
+
+You can use multiple provider configurations with aliases.
+
+Example:
+provider "aws" {
+  region = "ap-south-1"
+}
+
+provider "aws" {
+  alias  = "production"
+  region = "us-east-1"
+}
+Here:
+- First provider is the default AWS provider.
+- Second provider is named production through its alias.
+
+
+Now, how do you use them?
+
+resource "aws_instance" "dev" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t2.micro"
+}
+
+resource "aws_instance" "prod" {
+  provider      = aws.production
+  ami           = "ami-yyyyyyyy"
+  instance_type = "t2.micro"
+}
+The first EC2 instance uses the default provider configuration.
+
+The second EC2 instance uses the provider configuration with the production alias.
+
+Note that an alias alone doesn't select a different AWS account. You must also configure credentials or role assumption for the appropriate account.

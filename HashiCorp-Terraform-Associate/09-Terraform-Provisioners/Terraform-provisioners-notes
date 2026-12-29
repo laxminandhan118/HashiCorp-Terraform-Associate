@@ -1,0 +1,298 @@
+In Terraform, provisioners are used to execute commands or scripts on a local machine or remote server during resource creation or destruction.
+
+Let's understand this step by step using AWS EC2 examples.
+
+1. What is a Terraform Provisioner?
+
+Imagine you are creating an EC2 instance using Terraform.
+Terraform can: Create an EC2 instance, Configure security groups, Attach EBS volumes, Configure networking.
+
+But suppose you also want to:
+
+Install Apache on the EC2 instance.
+Copy a configuration file to the server.
+Execute a shell script after the instance is created.
+
+This is where Terraform provisioners can help.
+
+Provisioners allow Terraform to perform additional operations beyond creating infrastructure.
+
+2. Types of Terraform Provisioners
+
+Terraform has three main built-in provisioners.
+
+Provisioner-type           Purpose	                       Execution location
+
+local-exec	           Execute commands locally	           Machine running Terraform
+remote-exec	           Execute commands remotely	       Remote server, such as EC2
+file	               Copy files to a remote server       Local machine to remote server
+
+3. local-exec Provisioner
+
+The local-exec provisioner executes commands on the machine where Terraform is running.
+
+Example: Suppose Terraform is running on your laptop.
+
+You want to create an EC2 instance and save its public IP address in a local file.
+
+resource "aws_instance" "web" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t3.micro"
+
+  provisioner "local-exec" {
+    command = "echo ${self.public_ip} > ec2_ip.txt"
+  }
+}
+
+How does it work?
+
+Step 1: Terraform creates the EC2 instance.
+Step 2: AWS assigns a public IP address.
+Step 3: Terraform executes the command locally.
+Step 4: A file named ec2_ip.txt is created on your laptop.
+Example file content: 13.233.120.45
+
+Important: The command executes on your laptop, not inside the EC2 instance.
+
+If Terraform runs through Jenkins, the command executes in the Jenkins agent's execution environment.
+
+Self Object
+Important Technical Note: Resource references are restricted here because references create dependencies. Referring to a resource by name within its own block would create a dependency cycle.
+Expressions in provisioner blocks cannot refer to their parent resource by name. Instead, they can use the special self object.
+The self object represents the provisioner's parent resource, and has all of that resource's attributes.
+Just like example above : self.public_ip. 
+
+
+
+4. remote-exec Provisioner
+
+The remote-exec provisioner executes commands inside a remote server.
+
+For example: suppose you want to: Create an EC2 instance, Connect to it using SSH, Install Apache, Start the Apache service.
+
+Example: 
+
+resource "aws_instance" "web" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t3.micro"
+
+  key_name = "my-key"
+
+  provisioner "remote-exec" {
+
+    inline = [
+      "sudo dnf install -y httpd",
+      "sudo systemctl start httpd",
+      "sudo systemctl enable httpd"
+    ]
+
+    connection {
+      type        = "ssh"
+      user        = "ec2-user"
+      private_key = file("~/.ssh/my-key.pem")
+      host        = self.public_ip
+    }
+  }
+}
+
+
+Execution flow
+
+Step 1: Terraform creates the EC2 instance.
+Step 2: Terraform establishes an SSH connection.
+Step 3: Terraform executes: sudo dnf install -y httpd --> Apache gets installed.
+Step 4: Terraform executes: sudo systemctl start httpd --> Apache starts running.
+Step 5: Terraform executes: sudo systemctl enable httpd --> Apache is configured to start automatically after reboot.
+
+Understand the connection block
+
+Parameter	          Meaning
+type = "ssh"	          Connect using SSH
+user = "ec2-user"	  Linux username
+private_key	          SSH private key
+host = self.public_ip	  EC2 public IP address
+
+The provisioner will use this connection block to connect to the Ec2 instance and perform the defined commands. 
+
+We can have connection block inside resource block for all provisioners -[or] We can have connection block inside a provisioner block for that respective provisioner.
+
+Note : This above example assumes an Amazon Linux EC2 instance with SSH access. The AMI must be replaced with a valid AMI ID, the key path must exist, and the security group must allow SSH access from the Terraform runner.
+
+
+5. file Provisioner
+
+The file provisioner copies files or directories from the machine running Terraform to a remote server.
+
+Suppose you have a shell script on your laptop:
+
+#!/bin/bash
+
+sudo dnf install -y httpd
+sudo systemctl start httpd
+
+File name: install_apache.sh
+
+You want to copy this script to your EC2 instance.
+
+Terraform code : 
+
+resource "aws_instance" "web" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t3.micro"
+
+  key_name = "my-key"
+
+  provisioner "file" {
+    source      = "install_apache.sh"
+    destination = "/tmp/install_apache.sh"
+  }
+
+  connection {
+    type        = "ssh"
+    user        = "ec2-user"
+    private_key = file(pathexpand("~/.ssh/my-key.pem"))
+    host        = self.public_ip
+  }
+}
+
+
+what happens? 
+Terraform creates the EC2 instance.
+Terraform connects using SSH.
+Terraform copies install_apache.sh.
+The script becomes available at: /tmp/install_apache.sh
+
+Important: The file provisioner only copies the script. It does not execute it.
+
+To execute the script, you need remote-exec.
+
+
+
+6. Combining file and remote-exec Provisioners
+
+This is a useful example for DevOps engineers.
+
+Requirement: Create an EC2 instance, copy a shell script, and execute it.
+
+Terraform code : 
+
+resource "aws_instance" "web" {
+
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t3.micro"
+  key_name      = "my-key"
+
+  # Copy script
+  provisioner "file" {
+
+    source      = "install_apache.sh"
+    destination = "/tmp/install_apache.sh"
+
+  }
+
+  # Execute script
+  provisioner "remote-exec" {
+
+    inline = [
+      "chmod +x /tmp/install_apache.sh",
+      "sudo /tmp/install_apache.sh"
+    ]
+
+  }
+
+  # SSH Connection
+  connection {
+
+    type        = "ssh"
+    user        = "ec2-user"
+    private_key = file(pathexpand("~/.ssh/my-key.pem"))
+    host        = self.public_ip
+
+  }
+}
+
+
+Execution sequence
+
+Step	Action
+1	Terraform creates EC2
+2	Terraform connects to EC2 using SSH
+3	file copies the shell script
+4	remote-exec makes the script executable
+5	remote-exec executes the script
+6	Apache gets installed and started
+
+Terraform executes multiple provisioners in the order they are defined.
+
+
+
+7. Creation-Time vs Destroy-Time Provisioners
+
+Terraform provisioners can execute during two different stages.
+
+A. Creation-time provisioner
+
+Runs after resource creation.
+
+Example Terraform code: 
+
+provisioner "local-exec" {
+  command = "echo EC2 instance created"
+}
+
+By default, provisioners are creation-time provisioners.
+
+----
+
+B. Destroy-time provisioner
+
+Runs before a resource is destroyed.
+
+Example terraform code: 
+
+provisioner "local-exec" {
+  when    = destroy
+  command = "echo EC2 instance is being destroyed"
+}
+
+you have to mention the when = destroy, then terraform will use the provisioner and destroy time provisioner. 
+
+Important: Destroy-time provisioners are not guaranteed to run in every scenario. For example, they are skipped for tainted resources and may not execute when a resource block is simply removed.
+
+--------------------------------------------------------------------------------------
+
+If a Terraform provisioner fails, what happens?
+
+By default:
+
+Terraform creates the resource.
+The provisioner starts executing.
+The provisioner fails.
+terraform apply reports an error.
+For a failed creation-time provisioner, Terraform marks the resource as tainted.
+On the next apply, Terraform plans to replace the tainted resource.
+
+
+You can change the failure behavior using:
+
+provisioner "local-exec" {
+  command    = "exit 1"
+  on_failure = continue
+}
+
+Here, since we have used the on_failure = continue, Terraform continues despite the provisioner failure.
+
+However, this can hide configuration problems, so use it carefully. You can use this when the required configuration is not that important for the Ec2 instance creation. 
+
+--------------------------------------------------------------------------------------------
+
+10. Key Points to Remember
+
+Concept	                     Explanation
+local-exec	             Runs commands where Terraform executes
+remote-exec	             Runs commands on a remote machine
+file	                     Copies files to remote machines
+connection	             Defines how Terraform connects remotely
+self	                     Refers to the resource containing the provisioner
+when = destroy	             Executes during resource destruction
+on_failure = continue	     Continues despite provisioner failure

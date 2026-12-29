@@ -1,0 +1,108 @@
+In Terraform, Data Sources are used to fetch information about existing infrastructure or external resources without creating or managing those resources.
+
+They are particularly useful when you want Terraform to retrieve information about an existing AWS resource and use that information while creating another resource.
+
+1. What is a Data Source in Terraform?
+A Data Source allows Terraform to read information about an existing resource.
+
+For example, imagine you want to create an EC2 instance, but you don't know which AMI ID to use.
+
+You could hardcode an AMI ID:
+
+But there are some problems:
+- AMI IDs differ across AWS regions.
+- AMIs can become outdated.
+- You might want to use the latest Amazon Linux AMI automatically.
+
+Instead of hardcoding the AMI ID, you can use a data source to retrieve it dynamically.
+
+Example:
+
+data "aws_ami" "amazon_linux" {
+  most_recent = true
+
+  owners = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["al2023-ami-*-x86_64"]
+  }
+}
+
+- data: Tells Terraform that we are declaring a data source.
+- aws_ami: The AWS provider data source used to retrieve AMI information.
+- amazon_linux: The local name we assign to this data source.
+- most_recent = true: Retrieves the most recent AMI matching our filters.
+- owners = ["amazon"]: Retrieves AMIs owned by Amazon.
+- filter: Specifies which AMIs we want to retrieve.
+
+Now we can use the retrived AMI ID like below : 
+
+resource "aws_instance" "my_instance" {
+  ami           = data.aws_ami.amazon_linux.id
+  instance_type = "t2.micro"
+}
+
+Notice this: data.aws_ami.amazon_linux.id --> This is how we reference the information retrived by a data source.
+The structure is: data.<data_source_type>.<local_name>.<attribute>
+
+The important point is that the data source doesn't create an AMI. It only retrieves information about an existing AMI.
+
+Some commonly used data source types or examples:
+
+Data source	                            Purpose
+aws_ami	                                Retrieve AMI information
+aws_vpc	                                Retrieve an existing VPC
+aws_subnet	                            Retrieve an existing subnet
+aws_security_group	                    Retrieve an existing security group
+aws_instance	                        Retrieve information about an existing EC2 instance
+aws_caller_identity	                    Retrieve current AWS account information
+aws_region	                            Retrieve the current AWS region
+
+For example, suppose you already have a VPC in AWS and want to retrieve its ID. You can mention vpc data block like below (this is just an example)
+
+data "aws_vpc" "existing_vpc" {
+  default = true
+}
+
+Now you can use the VPC ID in another resource:
+resource "aws_subnet" "my_subnet" {
+  vpc_id     = data.aws_vpc.existing_vpc.id
+  cidr_block = "10.0.1.0/24"
+}
+
+Here:
+1. Terraform retrieves the existing default VPC.
+2. It reads the VPC ID.
+3. It uses that ID to create a subnet inside that VPC.
+Notice that we didn't create the VPC using Terraform. We simply retrieved its information.
+
+
+
+4. Important: Data sources and Terraform state
+
+You might wonder whether data sources are stored in Terraform state.
+
+Yes!
+
+Terraform records the results of data source queries in its state file.
+
+However, there is an important distinction:
+- Resources are tracked so Terraform can manage their lifecycle.
+- Data sources are tracked so Terraform can remember the information it retrieved.
+
+When Terraform retrieves the AMI information, the result is recorded in the state file.
+
+On subsequent runs, Terraform can refresh the data source to check whether the retrieved information needs updating.
+
+
+5. When does Terraform execute a data source?
+
+Case 1: During Terraform plan
+If all the required arguments are already known, Terraform generally reads the data source during the planning phase.
+
+Case 2: During Terraform apply
+If the data source depends on information that isn't available until resources are created, Terraform may defer reading it until the apply phase.
+
+For example, if a data source depends on an attribute of a resource that Terraform hasn't created yet, it might not be able to retrieve that information during planning.
+

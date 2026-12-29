@@ -1,0 +1,140 @@
+In Terraform, the terraform block is used to configure Terraform itself, rather than the infrastructure you want to create.
+
+It tells Terraform:
+- Which Terraform version is required to execute the configuration.
+- Which providers are required.
+- Which provider versions are allowed.
+- Where Terraform should store its state file (backend configuration).
+- Which additional Terraform features or settings should be enabled.
+
+1. Basic structure of the Terraform block
+
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+
+  backend "s3" {
+    bucket = "my-terraform-state"
+    key    = "dev/terraform.tfstate"
+    region = "ap-south-1"
+  }
+}
+
+#####################################
+
+There are three important configurations here.
+
+1. required_version
+
+terraform {
+  required_version = ">= 1.5.0"
+}
+
+This specifies which Terraform CLI versions are allowed to run your configuration.
+
+For example:
+required_version = ">= 1.5.0"
+It means Terraform CLI version 1.5.0 or higher is allowed.
+
+Some other version constraints:
+Constraint	Meaning
+= 1.5.0	    Only version 1.5.0
+>= 1.5.0	Version 1.5.0 or higher
+<= 1.5.0	Version 1.5.0 or lower
+~> 1.5	    Version 1.x, starting from 1.5.0
+>= 1.5.0, < 2.0.0	Versions from 1.5.0 up to, but not including, 2.0.0
+
+Important: This does not install or upgrade Terraform. It only checks whether your locally installed Terraform CLI version satisfies the constraint.
+
+For example:
+- Local Terraform: 1.5.5
+- Required version: >= 1.5.0
+- Result: Allowed.
+But if:
+- Local Terraform: 1.4.0
+- Required version: >= 1.5.0
+- Result: Terraform will report a version constraint error.
+
+-----------------------
+
+2. required_providers
+This specifies which providers your Terraform configuration needs.
+
+Example:
+
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+--> source  = "hashicorp/aws"
+This specifies where Terraform should obtain the provider.
+
+Here:
+- hashicorp = publisher/namespace.
+- aws = provider name.
+Terraform downloads the AWS provider from the Terraform Registry.
+
+--> version = "~> 5.0"
+This specifies which AWS provider versions Terraform is allowed to use.
+
+For example:
+- AWS provider 5.0.0: Allowed.
+- AWS provider 5.50.0: Allowed.
+- AWS provider 5.99.0: Allowed.
+- AWS provider 6.0.0: Not allowed.
+
+Notice the difference:
+Configuration	            What it controls
+required_version	        Terraform CLI version
+required_providers.version	Provider version
+
+These are two completely different versions!
+
+-----------------------
+
+3. Backend
+
+The backend specifies where Terraform stores its state file.
+
+For example:
+terraform {
+  backend "s3" {
+    bucket = "my-terraform-state"
+    key    = "dev/terraform.tfstate"
+    region = "ap-south-1"
+  }
+}
+
+Here:
+- bucket: S3 bucket where the state file is stored.
+- key: Path/name of the state file inside the bucket.
+- region: AWS region where the bucket exists.
+Without a remote backend configuration, Terraform normally stores the state file locally as terraform.tfstate.
+
+In an enterprise environment, remote state storage is commonly used so multiple team members can work with the same infrastructure state.
+
+------------------------------
+
+4. Other configurations you can mention
+
+There are additional configurations available inside the Terraform block.
+
+required_version	Defines allowed Terraform CLI versions
+required_providers	Defines required providers and their versions
+backend	            Configures where state is stored
+cloud	            Connects Terraform to HCP Terraform or Terraform Enterprise
+experiments	        Enables experimental Terraform features where supported
+provider_meta	    Passes metadata to providers
+
+You don't need to configure all of them. You only include what your project requires.

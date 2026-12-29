@@ -1,0 +1,231 @@
+depends_on meta-argument
+
+The depends_on meta-argument is used to establish an explicit dependency between Terraform resources or modules.
+
+In simple terms, it tells Terraform: "Do not start creating this resource until the resource I depend on has been created."
+
+However, there is more to depends_on than just controlling the creation order. It also controls the order of updates and destruction.
+
+Let's understand it using practical AWS examples.
+
+1. Why do we need depends_on?
+
+First, you need to understand how Terraform manages dependencies.
+
+Suppose you want to create the following AWS infrastructure:
+- One VPC
+- One subnet inside that VPC
+- One EC2 instance inside that subnet
+The EC2 instance needs the subnet, and the subnet needs the VPC.
+
+Therefore, Terraform must create resources in a particular order. VPC --> Subnet --> Ec2 instance 
+
+But how does Terraform know which resource should be created first?
+
+Terraform uses a dependency graph (DAG – Directed Acyclic Graph) to determine the execution order.
+
+There are two ways Terraform identifies dependencies:
+1. Implicit dependency
+2. Explicit dependency (depends_on)
+
+Let's understand the difference.
+
+--------------------------------------------------------------------------------
+
+2. Implicit dependency vs Explicit dependency
+
+A. Implicit dependency
+An implicit dependency is automatically identified by Terraform when one resource references an attribute of another resource.
+
+For example:
+
+resource "aws_vpc" "main" {
+  cidr_block = "10.0.0.0/16"
+}
+
+resource "aws_subnet" "public" {
+  vpc_id     = aws_vpc.main.id
+  cidr_block = "10.0.1.0/24"
+}
+
+Look at this line: vpc_id = aws_vpc.main.id
+
+Here, the subnet resource references the VPC resource's ID.
+
+Terraform understands that:
+- The VPC must be created first.
+- The subnet needs the VPC ID.
+- Therefore, the subnet depends on the VPC.
+You don't need to explicitly mention depends_on.
+
+Terraform automatically establishes this dependency.
+--------------------
+B. Explicit dependency
+
+Now let's consider a different situation.
+
+Suppose you have an EC2 instance and an S3 bucket.
+You want to create the S3 bucket first and then create the EC2 instance.
+But your EC2 resource doesn't directly reference any attribute of the S3 bucket.
+
+How will Terraform know that the EC2 instance depends on the S3 bucket?
+It cannot infer this dependency from an attribute reference. This is where depends_on is required.
+
+Example:
+resource "aws_s3_bucket" "app" {
+  bucket = "my-unique-app-bucket-12345"
+}
+
+resource "aws_instance" "web" {
+  ami           = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+
+  depends_on = [aws_s3_bucket.app]
+}
+
+Here: depends_on = [aws_s3_bucket.app], You are explicitly telling Terraform that the EC2 instance depends on the S3 bucket.
+Therefore, Terraform creates the S3 bucket before creating the EC2 instance.
+
+--------------------------------------------------------------------------------
+
+3. How does depends_on work internally?
+
+Terraform uses a dependency graph called a DAG (Directed Acyclic Graph).
+
+When you execute: terraform plan
+Terraform:
+--> Reads all .tf configuration files.
+--> Identifies resources and their dependencies.
+--> Builds a dependency graph.
+--> Determines which resources can be processed first.
+--> Generates the execution plan based on the dependency order.
+
+When you execute: terraform apply 
+Terraform follows that dependency graph while performing operations.
+
+One important thing: Resources that don't depend on each other can be created in parallel, subject to Terraform's parallelism limit. depends_on does not make every resource execute sequentially.
+
+-------------------------------------------------------------------------------
+
+4. What happens during resource destruction?
+
+Suppose you have:
+
+resource "aws_s3_bucket" "app" {
+  bucket = "my-unique-app-bucket-12345"
+}
+
+resource "aws_instance" "web" {
+  ami           = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+
+  depends_on = [aws_s3_bucket.app]
+}
+
+Here, the EC2 instance depends on the S3 bucket.
+
+During creation:
+1. S3 bucket is created.
+2. EC2 instance is created.
+
+But what happens when you destroy the infrastructure?
+Terraform reverses the dependency order:
+1. EC2 instance is destroyed.
+2. S3 bucket is destroyed.
+
+Because it ensures that the dependent resource is removed before the resource it depends on.
+This prevents Terraform from destroying a prerequisite while its dependent resource is still being destroyed.
+
+--------------------------------------------------------------------------------
+
+5. Using depends_on with modules
+
+You can also use depends_on with module blocks.
+
+Suppose you have two modules:
+- network module
+- application module
+You want the application module to be processed only after the network module's resources have been processed.
+
+Example:
+
+module "network" {
+  source = "./modules/network"
+}
+
+module "application" {
+  source = "./modules/application"
+
+  depends_on = [module.network]
+}
+
+Here: depends_on = [module.network], This establishes an explicit dependency on the network module.
+
+Terraform waits for the relevant operations in the network module to complete before proceeding with the dependent application module.
+
+Important: Module-level dependencies can be broader than resource-level dependencies. They can make Terraform more conservative when planning changes, so prefer precise resource references where possible.
+
+-------------------------------------------------------------------------------------
+
+6. Using depends_on with data sources
+
+First, understand what a data source does.
+
+A Terraform data source reads information about an existing resource or external object. It doesn't create that object.
+
+Suppose you have an S3 bucket and want to read its information using a data source.
+
+resource "aws_s3_bucket" "app" {
+  bucket = "my-unique-app-bucket-12345"
+}
+
+data "aws_s3_bucket" "existing" {
+  bucket = aws_s3_bucket.app.id
+}
+
+Here, the data source references the S3 bucket ID, so Terraform automatically understands the dependency.
+
+But sometimes you need to read a data source only after another resource or module has completed an operation, even though you don't have a direct attribute reference.
+
+In that case:
+
+data "aws_s3_bucket" "existing" {
+  bucket = "my-unique-app-bucket-12345"
+
+  depends_on = [aws_s3_bucket.app]
+}
+
+This tells Terraform to defer reading the data source until the dependency has been processed.
+This is useful when the data source depends on an operation that Terraform cannot infer from its arguments.
+
+--------------------------------------------------------------------------------------
+
+7. Important limitations of depends_on
+
+It doesn't guarantee application readiness.
+
+Suppose Terraform creates an EC2 instance and then creates another resource that depends on it.
+
+Terraform waits for the EC2 creation operation to complete according to the AWS provider.
+
+However, this doesn't necessarily mean:
+- The operating system has finished booting.
+- The application has started.
+- The database is accepting connections.
+- The application is healthy.
+For application readiness, you may need health checks, provisioners, cloud-init, or external orchestration.
+
+----------------------------------------------------------------------------------
+
+8. How to visualize dependencies?
+
+Terraform provides a command to visualize the dependency graph.
+terraform graph
+
+This generates a graph in DOT format.
+
+You can redirect the output: terraform graph > graph.dot
+
+You can then use Graphviz to generate a visual representation: dot -Tpng graph.dot -o graph.png
+
+This is useful when working with large Terraform projects containing multiple resources and modules.

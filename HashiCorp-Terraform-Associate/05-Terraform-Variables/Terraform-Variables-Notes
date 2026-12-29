@@ -1,0 +1,271 @@
+Think of Terraform variables as containers that store values.
+
+Instead of hardcoding values inside your Terraform resources, you store them in variables and reuse them wherever required.
+
+Without variables:
+resource "aws_instance" "web" {
+  ami           = "ami-123456"
+  instance_type = "t2.micro"
+}
+
+
+With variables:
+resource "aws_instance" "web" {
+  ami           = var.ami_id
+  instance_type = var.instance_type
+}
+
+Now you can change the values without modifying your resource configuration.
+
+---------------------------------------------------------------------
+
+2. How to declare variables?
+
+We use the variable block.
+
+variable "instance_type" {
+  type        = string
+  default     = "t2.micro"
+  description = "EC2 instance type"
+}
+
+- type:        What type of value is allowed.
+- default:     Default value.
+- description: Explains the variable.
+
+We access it using var.instance_type.
+
+-------------------------------------------------------------------------------------------
+
+3. How to provide variable values?
+
+There are four common ways:
+
+--> 1. Default value
+
+variable "instance_type" {
+  default = "t2.micro"
+}
+
+
+
+--> 2. Assign value to variables with terraform.tfvars
+
+instance_type = "t2.small"
+
+This is one of the most commonly used approaches in real-world projects.
+
+Instead of defining the values in the variable block, we can define them in a separate .tfvars file.
+
+Terraform automatically loads this file.
+
+Let's create three files: main.tf, variables.tf and terraform.tfvars
+
+variables.tf : 
+
+variable "instance_type" {
+  type = string
+}
+
+variable "instance_name" {
+  type = string
+}
+# Notice that we haven't provided default values.
+
+
+terraform.tfvars :
+
+instance_type = "t2.micro"
+instance_name = "web-server"
+# In this terraform.tfvars file we will mention the values for the variables which initialized in the variable blocks
+
+
+main.tf :
+
+resource "aws_instance" "web" {
+  ami           = "ami-0abcdef1234567890"
+  instance_type = var.instance_type
+
+  tags = {
+    Name = var.instance_name
+  }
+}
+# Terraform automatically loads the values from terraform.tfvars.
+
+--> 3. Assign the value "-var" argument in CLI
+
+# Option-1 (Always provide -var for both plan and apply)
+
+# Review the terraform plan
+terraform plan -var="ec2_instance_type=t3.large" -var="ec2_instance_count=1"
+
+# Create Resources (optional)
+terraform apply -var="ec2_instance_type=t3.large" -var="ec2_instance_count=1"
+
+        ########################
+
+# Option-2 (Generate plan file with -var and use that with apply)
+
+# Generate Terraform plan file
+terraform plan -var="ec2_instance_type=t3.large" -var="ec2_instance_count=1" -out v3out.plan 
+
+# Create / Deploy Terraform Resources using Plan file
+terraform apply v3out.plan 
+
+
+--> 4. Assign value to a variable with "-var-file" argument.
+
+If you are planning to use other name for .tfvars file other than terraform.tfvar and if you want to use multiple .tfvars files, you should use -var-file argument while running the terraform commands.
+
+Example terraform project structure : 
+
+terraform-project/
+│
+├── main.tf
+├── variables.tf
+├── dev.tfvars
+├── test.tfvars
+└── prod.tfvars
+
+terraform plan -var-file="prod.tfvars" --> this we can run for prod
+terraform plan -var-file="dev.tfvars"  --> this we can run for dev
+
+This allows you to use the same Terraform configuration for multiple environments. Useful when maintaining separate development and production configurations.
+
+
+---------------------------------------------------------------------------------------
+
+4. Types of variables
+
+Remember these examples:
+Type	           Meaning	                                            Example
+
+String	           Text	                                                "Mumbai"
+Number	           Number	                                            10
+Bool	           True/False	                                        true
+List	           Ordered collection, duplicates allowed	            ["a","b"]
+Set	               Unique values, no guaranteed order	                ["a","b"]
+Map	               Key-value pairs	                                    {dev="t2.micro"}
+Object	           Multiple named attributes, different types allowed	{name="web", size=20}
+Tuple	           Ordered values, different types allowed	            ["web",20,true]
+
+--------------------------------------------------------------------------------
+
+5. What if we don't provide a default value?
+
+variable "instance_type" {
+  type = string
+}
+
+# Terraform considers this a required variable.
+# When you execute terraform plan, Terraform asks you to enter the value if you haven't provided it elsewhere.
+
+--------------------------------------------------------------------------------
+
+6. Variable validation
+
+Validation means checking whether the user has provided an acceptable value.
+
+Example : 
+
+variable "environment" {
+  type = string
+
+  validation {
+    condition = contains(
+      ["dev", "test", "prod"],
+      var.environment
+    )
+
+    error_message = "Only dev, test, prod are allowed."
+  }
+}
+
+# If someone enters production, Terraform throws an error(spelling didn't matched as the type is string). Because only dev, test, and prod are allowed.
+
+--------------------------------------------------------------------------------
+
+7. Sensitive variables
+
+Used for confidential information like passwords and usernames.
+
+variable "db_password" {
+  type      = string
+  sensitive = true
+}
+
+Terraform hides the value in normal CLI output.
+
+Remember: It does not encrypt the password in Terraform state. It is not a 100% protection.
+
+When using environment variables to set sensitive values, keep in mind that those values will be in your environment and command-line history Example: export TF_VAR_db_username=admin TF_VAR_db_password=adifferentpassword
+
+When you use sensitive variables in your Terraform configuration, you can use them as you would any other variable.
+
+Terraform will redact these values in command output and log files, and raise an error when it detects that they will be exposed in other ways.
+
+Important Note-1: Never check-in secrets.tfvars to git repositories
+
+Important Note-2: Terraform state file contains values for these sensitive variables terraform.tfstate. You must keep your state file secure to avoid exposing this data.
+--------------------------------------------------------------------------
+
+8. Nullable argument
+
+Controls whether a variable can accept null.
+
+variable "instance_type" {
+  type     = string
+  default  = "t2.micro"
+  nullable = false
+}
+
+Here, Terraform doesn't allow a null value.
+
+--------------------------------------------------------------------------------
+
+10. Variable precedence
+
+Suppose you provide different values for the same variable in different places.
+
+Which value does Terraform select?
+
+From lowest to highest priority:
+1. Environment variables (TF_VAR_...)
+2. terraform.tfvars
+3. *.auto.tfvars
+4. Command-line -var-file and -var arguments.
+
+Higher-priority values override lower-priority values.
+
+-----------------------------------------------------------
+
+11. Environment variables
+
+You can provide values using operating system environment variables.
+
+Linux example: export TF_VAR_instance_type="t2.micro"
+
+Terraform automatically reads this value.
+
+Useful in CI/CD pipelines.
+
+---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+
+Concept	                                          Remember this
+
+Variables	                                    Store reusable values
+variable	                                    Declare a variable
+var.name	                                    Access a variable
+terraform.tfvars	                            Automatically loads variable values
+list	                                        Ordered, duplicates allowed
+set	                                            Unique values
+map	                                            Key-value pairs
+object	                                        Named attributes
+tuple	                                        Ordered, different data types
+validation	                                    Checks input values
+sensitive	                                    Hides values in normal CLI output
+nullable	                                    Controls null values
+optional()	                                    Makes object attributes optional
+TF_VAR	                                        Environment variable
+output	                                        Displays or exposes results

@@ -1,0 +1,151 @@
+count meta-argument
+
+The count meta-argument is used when you want to create multiple instances of the same resource using a single resource block.
+
+Example:
+
+Suppose you want to create three EC2 instances.
+Without count, you would need three separate resource blocks.
+
+Instead, you can use:
+
+resource "aws_instance" "web" {
+  ami           = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+
+  count = 3
+}
+
+Here, Terraform creates three EC2 instances.
+
+How does Terraform identify these instances?
+It uses numerical indexes starting from zero.
+
+aws_instance.web[0]
+aws_instance.web[1]
+aws_instance.web[2]
+
+You can also use the count.index expression to assign different names to instances.
+
+resource "aws_instance" "web" {
+  ami           = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+
+  count = 3
+
+  tags = {
+    Name = "web-server-${count.index + 1}"
+  }
+}
+
+The resulting names will be:
+- web-server-1
+- web-server-2
+- web-server-3
+Important interview point:
+
+count is particularly useful when you want to create multiple identical resources or resources that differ only by their index.
+
+However, if you remove an element from the middle of a list, Terraform can associate existing instances with different indexes, potentially causing unnecessary changes or replacements.
+meaning : The problem is that Terraform identifies resources created using count by their numerical index, not by their actual name or purpose.
+1. Initially, you create 3 EC2 instances
+Suppose your Terraform configuration is:
+
+variable "servers" {
+  default = ["dev", "test", "prod"]
+}
+
+resource "aws_instance" "web" {
+  count = length(var.servers)
+
+  ami           = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = var.servers[count.index]
+  }
+}
+
+Terraform creates three EC2 instances.
+
+Their addresses and names will be:
+Terraform address	     EC2 Name tag
+aws_instance.web[0]	      dev
+aws_instance.web[1]	      test
+aws_instance.web[2]	      prod
+
+Notice that Terraform identifies these instances using indexes: [0], [1], [2].
+
+2. Now you remove the middle element
+Suppose you no longer need the test environment.
+
+You modify your variable:
+
+Before : default = ["dev", "test", "prod"], After : default = ["dev", "prod"]
+
+You might expect Terraform to simply delete the test EC2 instance and keep the other two. But that's not necessarily what happens.
+
+3. How Terraform interprets the new configuration
+After removing test, the indexes change.
+
+Now let's compare the state file with the new configuration.
+Index	Existing state	New configuration
+[0]	     dev	               dev
+[1]	     test	               prod
+[2]	     prod	          Doesn't exist
+
+Terraform sees:
+- Index [0]: No change.
+- Index [1]: The Name tag changes from test to prod.
+- Index [2]: This resource is no longer required.
+Important: Terraform does not automatically understand that the old prod instance should move from index [2] to [1] just because the list element moved.
+
+In this particular example, because we only changed the Name tag, Terraform can generally update the existing instance at index [1] in place.
+
+The resulting operations are:
+Instance	Terraform action
+dev ([0])	No change
+test ([1])	Update Name tag to prod
+prod ([2])	Destroy
+
+This is the problem!
+
+Your original production EC2 instance gets destroyed, and your test EC2 instance gets renamed to prod.
+If the resources have other environment-specific configurations, the consequences can be more significant.
+
+This is what we mean by index shifting with count.
+
+5. How does for_each solve this problem?
+Instead of identifying resources using numerical indexes, for_each identifies them using meaningful keys.
+
+Let's rewrite the same example using for_each.
+
+variable "servers" {
+  default = ["dev", "test", "prod"]
+}
+
+resource "aws_instance" "web" {
+  for_each = toset(var.servers)
+
+  ami           = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = each.key
+  }
+}
+
+Now Terraform creates:
+aws_instance.web["dev"]
+aws_instance.web["test"]
+aws_instance.web["prod"]
+
+Suppose you remove test: default = ["dev", "prod"]
+
+Terraform identifies the following:
+Resource address	             Action
+aws_instance.web["dev"]	     No change
+aws_instance.web["test"]	   Destroy
+aws_instance.web["prod"]	   No change
+
+Your production instance remains untouched because its identity is based on the key "prod", not its position in a list.

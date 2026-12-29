@@ -1,0 +1,194 @@
+Terraform Output Values
+In Terraform, output values are used to display or expose information about the resources created by Terraform.
+
+Think of output values as a way to retrieve important information after Terraform creates infrastructure.
+
+For example, imagine you are creating an EC2 instance using Terraform.
+
+After creating the EC2 instance, you might want to know:
+- What is the public IP address?
+- What is the private IP address?
+- What is the instance ID?
+- What is the public DNS name?
+Instead of manually going to the AWS console to find these values, you can define output blocks in Terraform.
+
+Let's understand this step by step.
+
+1. Output block syntax
+The basic syntax of an output block is:
+
+output "output_name" {
+  value = expression
+}
+
+Let's understand the components:
+- output: Keyword used to define an output block.
+- output_name: Name you want to give to the output.
+- value: The actual value or expression that you want Terraform to display.
+
+----------------------------------------
+
+2. Practical example with an EC2 instance
+Let's say you have the following Terraform configuration:
+
+main.tf :
+
+resource "aws_instance" "my_ec2_instance" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "My-EC2"
+  }
+}
+
+Now, let's say you want to retrieve the public IP address of this EC2 instance.
+
+Create another file called outputs.tf.
+
+output "ec2_public_ip" {
+  value = aws_instance.my_ec2_instance.public_ip
+}
+
+Here:
+- ec2_public_ip is the output name.
+- aws_instance is the resource type.
+- my_ec2_instance is the resource name.
+- public_ip is the resource attribute we want to retrieve.
+Notice that we are referencing the EC2 resource using its resource address.
+
+You can similarly retrieve other attributes:
+
+output "ec2_instance_id" {
+  value = aws_instance.my_ec2_instance.id
+}
+
+output "ec2_private_ip" {
+  value = aws_instance.my_ec2_instance.private_ip
+}
+
+output "ec2_public_dns" {
+  value = aws_instance.my_ec2_instance.public_dns
+}
+
+---------------------------------------------------------
+
+3. How do we see output values?
+Once you define the output blocks, execute normal terraform init, validate, plan and apply
+
+After successful creation, Terraform displays the output values.
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+ec2_instance_id = "i-0123456789abcdef0"
+ec2_private_ip  = "172.31.10.25"
+ec2_public_ip   = "13.201.45.100"
+ec2_public_dns  = "ec2-13-201-45-100.compute-1.amazonaws.com"
+
+You can also retrieve individual output values without applying Terraform again.
+
+terraform output --> This displays all output values.
+
+To retrieve a particular output: terraform output ec2_public_ip
+
+To retrieve the value in JSON format:  terraform output -json
+
+--------------------------------------------------------------------------
+
+4. Sensitive output values
+
+Sometimes you might want to expose sensitive information, such as:
+- Database passwords
+- Database connection strings
+- API keys
+- Secret credentials
+Terraform provides a sensitive argument to mark output values as sensitive.
+
+Example:
+
+output "db_password" {
+  value     = aws_db_instance.my_db.password
+  sensitive = true
+}
+
+When you execute terraform apply, Terraform will hide the actual password in the normal terminal output.
+
+For example:
+Outputs:
+
+db_password = <sensitive>
+
+Important interview point:
+
+Marking an output as sensitive does not encrypt or remove the value from Terraform state.
+The actual value is still stored in the state file. You must protect your state file appropriately.
+
+---------------------------------------------------------------------
+
+5. Using Output Values Between Modules
+
+This is one of the most important use cases of output values.
+
+Imagine you have two Terraform modules:
+1. VPC module
+2. EC2 module
+You create a VPC using the VPC module, and then you want to use the VPC ID when creating an EC2 instance through another module.
+
+How do you retrieve the VPC ID from one module and pass it to another?
+
+This is where output values become useful.
+
+Let's understand with code.
+
+Inside VPC module (modules/vpc/outputs.tf):
+
+output "vpc_id" {
+  value = aws_vpc.my_vpc.id
+}
+Here, we are exposing the VPC ID from the VPC module.
+
+Inside root module (main.tf):
+
+module "vpc" {
+  source = "./modules/vpc"
+}
+
+module "ec2" {
+  source = "./modules/ec2"
+
+  vpc_id = module.vpc.vpc_id
+}
+Here:
+- module.vpc.vpc_id retrieves the output value from the VPC module.
+- We pass that value as an input to the EC2 module.
+
+Inside EC2 module (variables.tf):
+
+variable "vpc_id" {
+  type = string
+}
+
+Inside EC2 module (main.tf):
+resource "aws_instance" "my_instance" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t2.micro"
+  subnet_id     = var.subnet_id
+}
+
+In a real configuration, you would also pass the appropriate subnet ID, rather than using the VPC ID directly as a subnet ID.
+
+The key concept is that output values allow one module to expose information that another module can consume.
+
+---------------------------------------------------------------------------------
+
+6. Important points to remember
+Feature	                                  Explanation
+output	                             Declares an output value
+value	                             Specifies the value to expose
+sensitive	                         Hides the value in normal CLI output
+terraform output	                 Displays output values
+terraform output -json	             Displays outputs in JSON
+terraform output NAME	             Displays a specific output
+Module outputs	                     Allow parent modules to retrieve child module values

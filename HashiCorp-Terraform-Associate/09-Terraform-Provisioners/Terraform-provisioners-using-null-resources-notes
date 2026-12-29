@@ -1,0 +1,193 @@
+Null Resources in Terraform
+
+A Null Resource in Terraform is a resource that doesn't create or manage any actual infrastructure.
+
+Unlike resources such as aws_instance, aws_s3_bucket, or aws_vpc, a null resource doesn't create anything in AWS or any other cloud provider.
+
+Instead, it acts as a placeholder that allows you to execute provisioners or trigger certain actions based on specific conditions.
+
+Think of it as a resource that Terraform tracks in its state file, but it doesn't represent an actual infrastructure component.
+1. Why do we use Null Resources?
+Suppose you have created an EC2 instance using Terraform.
+
+After creating the EC2 instance, you want to:
+- Execute a shell script.
+- Install packages.
+- Configure the application.
+- Run some commands on the EC2 instance.
+You can associate provisioners directly with the aws_instance resource.
+
+However, sometimes you want to execute these actions independently of the actual infrastructure resource.
+
+This is where null_resource comes into the picture.
+
+It allows you to execute provisioners without creating an actual infrastructure resource.
+
+2. How to use Null Resources with Provisioners
+
+
+Suppose you want to:
+1. Create an EC2 instance.
+2. Execute a shell script on that EC2 instance after creation.
+
+Step 1: Create an EC2 instance
+
+resource "aws_instance" "web" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "WebServer"
+  }
+}
+
+
+
+Step 2: Create a Null Resource
+
+resource "null_resource" "configure_server" {
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo yum update -y",
+      "sudo yum install nginx -y"
+    ]
+
+    connection {
+      type        = "ssh"
+      user        = "ec2-user"
+      private_key = file("private-key.pem")
+      host        = aws_instance.web.public_ip
+    }
+  }
+}
+
+Here, let's understand what's happening:
+
+- null_resource.configure_server: Creates a logical resource in Terraform state.
+- provisioner: Executes commands on the EC2 instance.
+- connection: Establishes an SSH connection to the EC2 instance.
+- aws_instance.web.public_ip: Gets the public IP of the EC2 instance.
+
+Important: The null resource itself doesn't create an EC2 instance or any other infrastructure. It simply acts as a Terraform-managed placeholder for executing the provisioner.
+
+
+3. How does Terraform know when to execute the Null Resource again?
+
+This is one of the most important concepts.
+
+By default, Terraform executes the provisioner when the null resource is created. It doesn't execute the provisioner every time you run terraform apply.
+
+But what if you want Terraform to execute the provisioner again?
+
+For this, we use triggers.
+
+Example:
+
+resource "null_resource" "configure_server" {
+
+  triggers = {
+    instance_id = aws_instance.web.id
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo yum update -y",
+      "sudo yum install nginx -y"
+    ]
+
+    connection {
+      type        = "ssh"
+      user        = "ec2-user"
+      private_key = file("private-key.pem")
+      host        = aws_instance.web.public_ip
+    }
+  }
+}
+
+Let's understand triggers.
+triggers = {
+  instance_id = aws_instance.web.id
+}
+
+Here, Terraform tracks the EC2 instance ID.
+- When the EC2 instance is created, its ID is recorded in the trigger.
+- If the EC2 instance gets replaced, its ID changes.
+- Terraform detects the change in the trigger.
+- Terraform replaces the null resource.
+- During the creation of the new null resource, the provisioner executes again.
+Essentially, triggers help Terraform decide when a null resource needs to be recreated, which causes its provisioners to execute again.
+
+
+4. Another example: Using timestamp() with Null Resources
+
+You can also use timestamp() as a trigger.
+
+resource "null_resource" "execute_script" {
+
+  triggers = {
+    always_run = timestamp()
+  }
+
+  provisioner "local-exec" {
+    command = "echo Hello from Terraform"
+  }
+}
+
+What happens here?
+
+Every time Terraform evaluates the configuration, timestamp() produces a new timestamp.
+
+Since the trigger value changes, Terraform replaces the null resource, and the provisioner executes again during terraform apply.
+
+Therefore, this is useful when you want to execute a provisioner every time you run terraform apply.
+
+Note: This approach intentionally causes the null resource to be replaced on every apply, so use it only when that behavior is required.
+
+
+5. null_resource vs terraform_data
+
+In modern Terraform, terraform_data is generally preferred over null_resource.
+Feature	                              null_resource	        terraform_data
+Creates infrastructure	              No	                No
+Tracked in state	                  Yes	                Yes
+Supports provisioners	              Yes	                Yes
+Supports triggers	                  Yes	                Uses triggers_replace
+Requires external provider	          Yes (hashicorp/null)	No
+
+
+Example using terraform_data:
+
+resource "terraform_data" "configure_server" {
+
+  triggers_replace = [
+    aws_instance.web.id
+  ]
+
+  provisioner "local-exec" {
+    command = "echo Server configuration started"
+  }
+}
+
+Here, triggers_replace works similarly to the triggers argument in null_resource.
+
+When the EC2 instance ID changes, Terraform replaces the terraform_data resource and executes its creation-time provisioner again.
+
+
+6. Key points to remember
+
+1. Null resources don't create actual infrastructure.
+2. They are tracked in Terraform state.
+3. They are commonly used to execute provisioners independently of infrastructure resources.
+4. Provisioners execute when the null resource is created.
+5. Triggers determine when Terraform should replace the null resource.
+6. When a null resource is replaced, its creation-time provisioners execute again.
+7. terraform_data is the modern built-in alternative to null_resource.
+
+---------------------------------------------------------------------
+
+Why do we use null_resource in Terraform?
+
+Null resources are used to execute provisioners or trigger actions without creating actual infrastructure. They are tracked in Terraform state, and using triggers, we can control when the null resource should be recreated and its provisioners should execute again
+
+One additional thing to remember: null_resource belongs to the hashicorp/null provider, so you need to declare that provider in your Terraform configuration. terraform_data doesn't require an additional provider.

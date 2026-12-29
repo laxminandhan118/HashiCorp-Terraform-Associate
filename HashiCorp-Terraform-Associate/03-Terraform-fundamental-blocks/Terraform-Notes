@@ -1,0 +1,11 @@
+Terraform top level blocks 
+1) Terraform block or Terraform settings block
+2) provider block
+3) resource block
+4) Input variables block
+5) Output values block
+6) Local values block 
+7) Data source block
+8) Modules block
+
+################################################

@@ -1,0 +1,345 @@
+Terraform Modules
+
+1. What are Terraform Modules?
+
+A Terraform module is a collection of Terraform configuration files (.tf) grouped together in a directory to manage a set of infrastructure resources.
+
+In simple terms, modules help us reuse Terraform code instead of writing the same infrastructure configuration repeatedly.
+
+For example, imagine you are creating EC2 instances for three different environments:
+- Development
+- Testing
+- Production
+Without modules, you might write separate EC2 resource configurations for each environment.
+
+This creates code duplication and makes maintenance difficult.
+
+Instead, you can create one reusable module containing the EC2 configuration and call that module wherever you need it.
+
+
+
+2. Types of Terraform Modules
+
+Terraform modules are generally classified into two types:
+1. Root Module
+2. Child Module
+
+A. Root Module
+The root module is the main Terraform configuration directory from which you execute Terraform commands.
+
+For example:
+terraform-project/
+│
+├── main.tf
+├── variables.tf
+├── outputs.tf
+└── provider.tf
+
+When you execute terraform commands, terraform considers the current working directory as the root module. 
+
+Every terraform configuration has a root module. 
+
+B. Child Module
+
+A child module is a module called by another module.
+
+For example, you can create a separate directory for EC2 configuration and reuse it in your root module.
+
+terraform-project/
+│
+├── main.tf
+├── variables.tf
+├── outputs.tf
+├── provider.tf
+│
+└── modules/
+    └── ec2/
+        ├── main.tf
+        ├── variables.tf
+        └── outputs.tf
+
+Here:
+- terraform-project is the root module.
+- modules/ec2 is the child module.
+The root module calls the child module to create EC2 instances.
+
+
+3. How to create and use Terraform Modules?
+
+Let's understand this with an AWS EC2 example.
+
+Our objective is to create an EC2 instance using a reusable module.
+Step 1: Create the child module
+Inside the modules/ec2/ directory, create the following files.
+
+modules/ec2/main.tf
+
+resource "aws_instance" "my_ec2" {
+  ami           = var.ami_id
+  instance_type = var.instance_type
+
+  tags = {
+    Name = var.instance_name
+  }
+}
+
+modules/ec2/variables.tf
+
+variable "ami_id" {
+  description = "AMI ID for EC2"
+  type        = string
+}
+
+variable "instance_type" {
+  description = "EC2 instance type"
+  type        = string
+}
+
+variable "instance_name" {
+  description = "Name of EC2 instance"
+  type        = string
+}
+
+modules/ec2/outputs.tf
+
+output "instance_id" {
+  value = aws_instance.my_ec2.id
+}
+
+output "public_ip" {
+  value = aws_instance.my_ec2.public_ip
+}
+
+
+We have created a reusable EC2 module.
+
+Notice that we are using variables instead of hardcoding values. This allows us to pass different values whenever we call this module.
+
+Step 2: Call the child module from the root module
+Now go to the root directory.
+
+Inside main.tf, write:
+
+module "dev_ec2" {
+  source = "./modules/ec2"
+
+  ami_id        = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+  instance_name = "Dev-Server"
+}
+
+Argument	        Explanation
+
+module	            Keyword used to call a module
+dev_ec2	            Name given to this module block
+source	            Location of the child module
+ami_id	            Input variable passed to child module
+instance_type	    Input variable passed to child module
+instance_name	    Input variable passed to child module
+
+Important: The source argument tells Terraform where to find the module.
+
+In this example, we are using a local directory as the module source.
+
+Step 3: Access the child module outputs
+Remember that we created two output values inside our child module:
+- instance_id
+- public_ip
+We can access these outputs from the root module.
+
+Inside the root module's outputs.tf:
+output "dev_instance_id" {
+  value = module.dev_ec2.instance_id
+}
+
+output "dev_public_ip" {
+  value = module.dev_ec2.public_ip
+}
+
+Notice the syntax: module.<module_name>.<output_name>
+
+Here:
+- module refers to the module.
+- dev_ec2 is the module name.
+- instance_id is the output name defined inside the child module.
+This is how we retrieve output values from child modules.
+
+
+Step 4: Execute Terraform commands from the root module directory
+
+Terraform will:
+1. Initialize the root module and its child module.
+2. Read the EC2 configuration inside the child module.
+3. Pass the input variables from the root module.
+4. Create the EC2 instance.
+5. Return the output values to the root module.
+
+
+
+4. Can we call the same module multiple times?
+
+Yes! This is one of the biggest advantages of Terraform modules.
+
+Suppose you want to create three EC2 instances for Dev, Test, and Production.
+
+Instead of writing three separate EC2 resource configurations, you can call the same module three times.
+
+Inside root main.tf:
+
+module "dev_ec2" {
+  source = "./modules/ec2"
+
+  ami_id        = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+  instance_name = "Dev-Server"
+}
+
+module "test_ec2" {
+  source = "./modules/ec2"
+
+  ami_id        = "ami-0123456789abcdef0"
+  instance_type = "t2.small"
+  instance_name = "Test-Server"
+}
+
+module "prod_ec2" {
+  source = "./modules/ec2"
+
+  ami_id        = "ami-0123456789abcdef0"
+  instance_type = "t2.medium"
+  instance_name = "Prod-Server"
+}
+
+Here, we are calling the same child module three times with different input values. Each module call creates its own EC2 resource instance.
+
+
+
+5. Using count and for_each with modules
+
+Just like we use count and for_each with Terraform resources, we can also use them with modules.
+
+Using count:
+
+module "ec2" {
+  source = "./modules/ec2"
+
+  count = 3
+
+  ami_id        = "ami-0123456789abcdef0"
+  instance_type = "t2.micro"
+  instance_name = "Server-${count.index}"
+}
+
+This creates three instances of the module.
+
+You can access their outputs using:
+module.ec2[0].instance_id
+module.ec2[1].instance_id
+module.ec2[2].instance_id
+
+
+Using for_each:
+
+module "ec2" {
+  source = "./modules/ec2"
+
+  for_each = {
+    dev  = "t2.micro"
+    test = "t2.small"
+    prod = "t2.medium"
+  }
+
+  ami_id        = "ami-0123456789abcdef0"
+  instance_type = each.value
+  instance_name = "${each.key}-Server"
+}
+
+Here, each.key represents the environment name and each.value represents the instance type.
+
+You can access outputs like this:
+module.ec2["dev"].instance_id
+module.ec2["test"].instance_id
+module.ec2["prod"].instance_id
+
+
+
+6. Different sources of Terraform Modules
+
+So far, we have used a local directory as our module source.
+
+But Terraform also supports different module sources.
+Module source	           Example
+Local path	               ./modules/ec2
+Terraform Registry	       terraform-aws-modules/vpc/aws
+GitHub	                   github.com/user/repo//modules/ec2
+Git	                       git::https://github.com/user/repo.git
+
+For example, you can use an existing AWS VPC module from the Terraform Registry:
+
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "5.21.0"
+
+  name = "my-vpc"
+  cidr = "10.0.0.0/16"
+
+  azs             = ["ap-south-1a", "ap-south-1b"]
+  private_subnets = ["10.0.1.0/24", "10.0.2.0/24"]
+  public_subnets  = ["10.0.101.0/24", "10.0.102.0/24"]
+}
+
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "5.21.0"
+
+  name = "my-vpc"
+  cidr = "10.0.0.0/16"
+
+  azs             = ["ap-south-1a", "ap-south-1b"]
+  private_subnets = ["10.0.1.0/24", "10.0.2.0/24"]
+  public_subnets  = ["10.0.101.0/24", "10.0.102.0/24"]
+}
+
+Here, instead of creating our own VPC module, we are using an already available community module.
+
+You can explore reusable modules here: https://registry.terraform.io/?utm_source=chatgpt.com
+
+
+
+8. Real-time project usage
+
+Imagine you are working as a Cloud/DevOps Engineer in an organization.
+
+Your organization needs to provision infrastructure for multiple applications.
+
+Instead of creating every infrastructure component separately, your team can maintain reusable modules:
+
+terraform-project/
+│
+├── main.tf
+│
+├── modules/
+│   ├── vpc/
+│   ├── ec2/
+│   ├── eks/
+│   ├── rds/
+│   ├── s3/
+│   └── security-groups/
+│
+└── environments/
+    ├── dev/
+    ├── test/
+    └── prod/
+
+
+Your team can reuse these modules across multiple projects and environments.
+
+For example:
+- VPC module → Creates VPC, subnets, route tables.
+- EC2 module → Creates EC2 instances.
+- EKS module → Creates Kubernetes clusters.
+- RDS module → Creates database infrastructure.
+- S3 module → Creates S3 buckets.
+This improves code reusability, consistency, and maintainability.
+
+One important concept: Modules do not create a separate Terraform state file automatically. By default, resources managed through child modules are tracked in the root module's state file.

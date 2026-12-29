@@ -1,0 +1,226 @@
+Terraform Workspaces (CLI)
+Terraform workspaces allow you to manage multiple separate Terraform state files for the same Terraform configuration and working directory.
+
+In simple terms, you can use the same Terraform code to create and manage multiple environments, such as:
+- Development (dev)
+- Testing (test)
+- Staging (staging)
+- Production (prod)
+You don't need to maintain separate Terraform configurations for each environment if the infrastructure is largely the same.
+
+Important: We are discussing Terraform CLI workspaces here, not HCP Terraform workspaces.
+
+1. Why do we need Terraform workspaces?
+Imagine you have written Terraform code to create an EC2 instance.
+
+Your configuration looks like this:
+
+main.tf
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_instance" "my_instance" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "my-server"
+  }
+}
+
+Now, imagine you want to create three environments:
+Environment	EC2 instance
+Dev	Dev server
+Test	Test server
+Prod	Production server
+One approach is to create three separate folders:
+terraform/
+│
+├── dev/
+│   ├── main.tf
+│   └── terraform.tfstate
+│
+├── test/
+│   ├── main.tf
+│   └── terraform.tfstate
+│
+└── prod/
+    ├── main.tf
+    └── terraform.tfstate
+
+But this means maintaining the same Terraform configuration in three different places.
+
+What if you need to change the EC2 instance type? You might have to update all three configurations.
+
+Terraform CLI workspaces provide another approach.
+
+You can maintain one Terraform configuration and have multiple independent state files.
+
+2. How do Terraform workspaces work?
+Let's assume your directory looks like this:
+terraform/
+│
+├── main.tf
+├── variables.tf
+└── outputs.tf
+
+Initially, Terraform has a default workspace called default.
+
+When you initialize Terraform: terraform init, Terraform creates the default workspace automatically.
+
+You can check your current workspace using: "terraform workspace show", Output: default
+
+Now, suppose you create two additional workspaces: 
+terraform workspace new dev
+terraform workspace new prod
+
+Your workspaces are now: default, dev, prod.
+
+Each workspace maintains its own Terraform state.
+
+Conceptually, your state storage looks like this:
+terraform/
+│
+├── main.tf
+├── variables.tf
+├── outputs.tf
+│
+└── terraform.tfstate.d/
+    │
+    ├── dev/
+    │   └── terraform.tfstate
+    │
+    └── prod/
+        └── terraform.tfstate
+
+The default workspace uses: terraform.tfstate
+
+The other workspaces use separate state files under terraform.tfstate.d.
+
+This is the most important concept:
+All workspaces use the same Terraform configuration, but each workspace maintains its own state.
+
+3. Terraform workspace CLI commands
+
+A. List workspaces: terraform workspace list --> Lists all available workspaces.
+Example:
+  default
+* dev
+  prod
+Start symbol indicates on which workspace you are currently in. 
+
+B. Create a new workspace : terraform workspace new dev --> Creates a new workspace named dev and automatically switches to it.
+Output: Created and switched to workspace "dev"!
+
+C. Show the current workspace: "terraform workspace show", Output: dev
+
+D. Switch between workspaces: "terraform workspace select prod" --> Switches your current workspace to prod.
+Now, if you execute: terraform plan and apply, Terraform will use the state associated with the prod workspace. 
+
+E. Delete a workspace: terraform workspace delete dev
+Deletes the dev workspace.
+
+Important conditions:
+- You cannot delete the currently selected workspace.
+- Terraform generally prevents deleting a workspace that has managed resources in its state.
+- You must first destroy the resources which are in the workspace and then delete the workspace or otherwise empty its state.
+
+
+
+4. Practical example: Creating Dev and Prod environments
+
+Step 1: Create your Terraform configuration
+
+main.tf
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_instance" "my_instance" {
+  ami           = "ami-xxxxxxxx"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "${terraform.workspace}-server"
+  }
+}
+
+Notice this line: Name = "${terraform.workspace}-server"
+
+What is terraform.workspace?
+It is a built-in Terraform expression that returns the name of the currently selected workspace.
+
+For example:
+Current workspace	terraform.workspace	   EC2 Name
+default	            default	               default-server
+dev	                dev	                   dev-server
+prod	            prod	               prod-server
+
+Step 2: Create the Dev workspace: terraform workspace new dev 
+
+Step 3: Deploy Dev infrastructure: using terraform plan and terraform apply
+Terraform creates: EC2 Instance: dev-server
+
+Step 4: Create the Prod workspace: terraform workspace new prod
+
+Step 5: Deploy Prod infrastructure: using terraform plan and terraform apply
+Terraform creates: EC2 Instance: prod-server
+
+Now you have one terraform configuration with multiple workspaces one for dev and another one prod, similarly one dev ec2 instance and one prod ec2 instance. Key thing is both are created using same configuration. 
+
+
+5. Where are Terraform workspace state files stored?
+
+This is particularly important because you have already learned about Terraform backends and remote state storage.
+
+When using the local backend, Terraform stores workspace state files like this:
+terraform/
+│
+├── main.tf
+├── terraform.tfstate
+│
+└── terraform.tfstate.d/
+    ├── dev/
+    │   └── terraform.tfstate
+    │
+    └── prod/
+        └── terraform.tfstate
+
+But what happens when you use an S3 backend?
+Terraform uses different state paths for different workspaces.
+
+For example:
+S3 Bucket: my-terraform-state
+
+env:/
+    default/
+        terraform.tfstate
+
+    dev/
+        terraform.tfstate
+
+    prod/
+        terraform.tfstate
+
+
+The actual S3 object keys are like below:
+
+terraform.tfstate
+env:/dev/terraform.tfstate
+env:/prod/terraform.tfstate
+
+Here, env: is the default workspace key prefix used by the S3 backend.
+
+You can also customize it using workspace_key_prefix.
+
+So, even with an S3 backend, Terraform CLI workspaces can maintain separate state files.
+
+
+Important: In general for the large complex infrastructures with large number of resources, it is not recommended to use the workspaces, you can use seperate directory or folder structure for each environment. 
+
+
+
+
+
+

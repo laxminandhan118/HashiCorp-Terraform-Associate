@@ -1,0 +1,42 @@
+Terraform is used to provision the infrastructure using the code. 
+
+Five basic Terraform commands
+1. terraform init
+Used to initialize Terraform in the working directory.
+- Downloads the required providers (AWS, Azure, GCP, etc.).
+- Initializes the backend if configured.
+- Creates the .terraform directory.
+- Creates or updates .terraform.lock.hcl to record provider selections.
+
+2. terraform validate
+Used to validate the Terraform configuration files (files ending with .tf).
+- Checks whether the configuration syntax is correct.
+- Checks whether the arguments and resource configurations are valid according to the provider schemas.
+- Identifies configuration errors before deployment.
+Note: Run terraform init before terraform validate.
+
+3. terraform plan
+Used to create an execution plan.
+- Shows what Terraform intends to create, modify, or destroy in the cloud provider.
+- Compares your Terraform configuration with the current infrastructure state.
+- Does not make changes to your infrastructure.
+
+4. terraform apply
+Used to apply the changes defined in the Terraform execution plan.
+- Creates new resources.
+- Modifies existing resources.
+- Destroys resources if required by the configuration.
+- Applies the changes to the actual cloud provider, such as AWS.
+
+5. terraform destroy
+Used to destroy the infrastructure managed by the current Terraform configuration and state.
+- Deletes the resources managed by Terraform.
+- Does not delete the Terraform configuration files.
+- Does not delete the state file itself.
+
+Command	Main purpose
+terraform init	   --> Initialize working directory
+terraform validate --> Validate configuration
+terraform plan	   --> Preview infrastructure changes
+terraform apply	   --> Apply infrastructure changes
+terraform destroy  --> Destroy managed infrastructure

@@ -1,0 +1,88 @@
+The for_each meta-argument in Terraform is used to create multiple instances of a resource or module based on a map or a set of strings.
+
+Instead of writing multiple resource blocks for similar resources, we can use a single resource block with for_each to create multiple instances.
+
+Let's understand this with practical examples.
+
+1. Why do we need for_each?
+
+Imagine you want to create three EC2 instances in AWS.
+
+Without for_each, you would write three separate resource blocks. Here, we are repeating almost the same configuration three times.
+Instead, we can use for_each to create all three instances using a single resource block.
+
+2. Using for_each with a map
+
+Let's say we have three servers, each with a different name and instance type.
+
+resource "aws_instance" "servers" {
+  for_each = {
+    web-server  = "t2.micro"
+    app-server  = "t2.small"
+    db-server   = "t2.medium"
+  }
+  ami           = "ami-123456"
+  instance_type = each.value
+
+  tags = {
+    Name = each.key
+  }
+}
+
+Terraform iterates over the map and creates one EC2 instance for every key-value pair.
+
+There are two important objects available when using for_each:
+Expression	                    Meaning
+ each.key	     Refers to the key of the current map element
+ each.value	     Refers to the value of the current map element
+
+What will Terraform create?
+
+Instance 1
+aws_instance.servers["web-server"]
+Instance type: t2.micro
+
+Instance 2
+aws_instance.servers["app-server"]
+Instance type: t2.small
+
+Instance 3
+aws_instance.servers["db-server"]
+Instance type: t2.medium
+
+
+
+3. Using for_each with a set of strings
+You can also use for_each with a set of strings.
+
+For example:
+
+resource "aws_instance" "servers" {
+  for_each = toset(["web", "app", "database"])
+
+  ami           = "ami-123456"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = each.key
+  }
+}
+
+Here, we are using: for_each = toset(["web", "app", "database"])
+
+toset() converts the list into a set of strings.
+
+When using a set of strings:
+- each.key represents the current string.
+- each.value also represents the current string. You can use any of the two either each.key or each.value to create the three different servers. 
+
+4. Difference between count and for_each
+
+Feature	                   count	                          for_each
+Input	                   Number	                     Map or set of strings
+Identification	        Numeric index	                 Map key or set element
+Reference	            resource.name[0]	             resource.name["web"]
+Best suited for	        Similar resources	             Resources with identifiable names or configurations
+Removing an element	    Can shift indexes	             Other keys remain unchanged
+Duplicate values	    Supported through indexes	         Map keys must be unique; sets remove duplicates
+

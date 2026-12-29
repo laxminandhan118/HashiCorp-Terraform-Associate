@@ -1,0 +1,74 @@
+In Terraform, resource behaviour refers to how Terraform manages infrastructure resources when you execute commands such as terraform plan and terraform apply.
+
+Whenever you create a resource, modify its configuration, or remove it from your Terraform code, Terraform determines what action needs to be performed on the actual infrastructure.
+
+There are three fundamental resource behaviours in Terraform:
+1. Create
+2. Update (In-place update)
+3. Destroy and Create (Replacement)
+Let's understand each with AWS examples.
+
+
+1. Create a resource
+When you define a new resource in your Terraform configuration, Terraform identifies that the resource doesn't exist in the Terraform state file.
+
+It plans to create the resource.
+------------------------
+2. Update a resource (In-place update)
+Suppose you already created an EC2 instance, you want to increase the instance type from t2.micro to t2.medium.
+You modify the configuration accordingly and execute terraform plan. Terraform compares the configuration with the existing infrastructure and identifies that the instance type needs to be modified. It plans an in-place update.
+---------------------------
+3. Destroy and Create (Resource Replacement)
+This is another important resource behaviour.
+
+Sometimes, you modify a resource attribute that cannot be changed on an existing resource.
+
+In that situation, Terraform must destroy the existing resource and create a new one.
+
+Suppose you have an EC2 instance and you want to change the AMI of the Ec2 instance. Changing the AMI of an existing EC2 instance requires replacement.
+
+Terraform plans to:
+1. Destroy the existing EC2 instance.
+2. Create a new EC2 instance using the updated AMI.
+-----------------------
+4. Create Before Destroy vs Destroy Before Create
+
+When Terraform determines that a resource needs replacement, there are two possible approaches.
+
+A. Destroy Before Create (Default behaviour)
+Terraform first destroys the existing resource and then creates the new resource.
+
+the disadvantage is that there could be downtime between destroying the old resource and creating the new one.
+
+B. Create Before Destroy
+Terraform creates the new resource first and destroys the existing resource afterward.
+You can configure this behaviour using the lifecycle meta-argument.
+
+resource "aws_instance" "web" {
+  ami           = "ami-0987654321abcdef0"
+  instance_type = "t2.micro"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+Advantages:
+- Reduces downtime during resource replacement.
+- Allows the new resource to be created before removing the old one.
+Limitations:
+- Both resources must be able to exist simultaneously.
+- Unique-name constraints can prevent the new resource from being created.
+- It doesn't automatically guarantee zero downtime; traffic routing and application readiness must also be handled.
+----------------------------------
+5. Destroy a resource
+
+What happens when you remove a resource block from your Terraform configuration?
+
+Now you remove the entire resource block from your .tf file. When you execute: terraform plan
+Terraform identifies that the resource exists in the state file but is no longer present in the configuration.
+It plans to destroy the EC2 instance.
+
+When you run terraform apply, Terraform destroys the resource and removes its entry from the state file.
+
+Note: Removing a resource block from configuration is different from removing a resource from the state file using terraform state rm. The latter stops Terraform managing the resource without destroying the actual infrastructure.
